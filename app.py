@@ -5,8 +5,7 @@ Tarea 4 - Programación para el análisis de datos (UNAD, código 203008069)
 Estudiante: Daniel Esteven Cano Melo - Grupo 47
 
 Este dashboard NO es un análisis nuevo: es la versión interactiva y para
-público no técnico del EDA de la Tarea 3 (dataset "Life Expectancy (WHO)",
-Kaggle; datos de la OMS y del Banco Mundial).
+público no técnico del EDA de la Tarea 3 (dataset "Life Expectancy (WHO)", Kaggle; datos de la OMS y de las Naciones Unidas).
 
 Estructura de la aplicación
 ---------------------------
@@ -287,7 +286,7 @@ st.title("🌍 ¿Cuántos años vive la gente? Esperanza de vida en el mundo (20
 st.markdown(
     "Análisis del conjunto de datos **Life Expectancy (WHO)**: 193 países, "
     "un registro por país y año, con datos de salud de la Organización Mundial "
-    "de la Salud y datos económicos del Banco Mundial."
+    "de la Salud y datos económicos de las Naciones Unidas."
 )
 
 # Si los filtros no dejan ningún dato, se avisa y se detiene la app
@@ -458,9 +457,7 @@ st.header("4. Hallazgos")
 st.subheader("¿Qué analicé?")
 st.markdown(
     "Revisé datos de **193 países entre 2000 y 2015**, publicados por la Organización Mundial "
-    "de la Salud y el Banco Mundial. Para cada país y año tengo cuántos años se espera que viva "
-    "su gente, cuántos años de escuela tiene en promedio, cuántos adultos mueren y si el país "
-    "se considera «desarrollado» o «en desarrollo»."
+    "de la Salud y las Naciones Unidas. Para cada país y año tengo cuántos años se espera que viva "
 )
 
 st.subheader("¿Qué encontré?")
@@ -509,7 +506,7 @@ st.markdown(
 # ---------------------------------------------------------------------------
 with st.expander("Acerca del análisis"):
     st.markdown(
-        "- **Fuente:** *Life Expectancy (WHO)*, Kaggle (datos de la OMS y del Banco Mundial).\n"
+        "- **Fuente:** *Life Expectancy (WHO)*, Kaggle (datos de la OMS y de las Naciones Unidas).\n"
         "- **Limitaciones:** hay datos faltantes (por ejemplo, población y PIB) y algunos valores "
         "sospechosos; los resultados describen asociaciones, no causas.\n"
         "- **Autor:** Daniel Esteven Cano Melo. Curso Programación para el análisis de datos, "
