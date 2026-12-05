@@ -12,7 +12,7 @@ El dashboard incluye filtros en el menú lateral (tipo de país, rango de años 
 
 ## Dashboard publicado
 
-👉 **https://TU-APP.streamlit.app**
+👉 **https://dashboard-esperanza-vida-hzvcbe7ktroehdzyuswtko.streamlit.app/**
 
 ![Dashboard: inicio](docs/dashboard_inicio.png)
 
@@ -32,8 +32,8 @@ Requisitos: Python 3.10 o superior.
 
 1. Clonar el repositorio y entrar a la carpeta:
    ```bash
-   git clone https://github.com/TU_USUARIO/NOMBRE_DEL_REPOSITORIO.git
-   cd NOMBRE_DEL_REPOSITORIO
+   git clone https://github.com/danielmc-ing/dashboard-esperanza-vida.git
+   cd dashboard-esperanza-vida
    ```
 2. (Opcional, recomendado) crear y activar un entorno virtual:
    ```bash
