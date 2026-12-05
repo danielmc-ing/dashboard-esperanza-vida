@@ -10,7 +10,7 @@ Kaggle; datos de la OMS y del Banco Mundial).
 
 Estructura de la aplicación
 ---------------------------
-0. Configuración, constantes y carga de datos (con caché)
+0. Configuración, constantes y carga de datos (con caché y validación del archivo)
 1. Funciones auxiliares (formato, filtros, estadística y gráficos)
 2. Sidebar con filtros interactivos
 3. Sección "Exploración de datos"   (métricas + tabla filtrable)
@@ -107,14 +107,20 @@ def aplicar_filtros(df, grupo, anios, escolaridad):
     return df[mascara]
 
 
-def comparar_grupos(df):
+def comparar_grupos(df, por_pais=True):
     """Prueba t de Welch: esperanza de vida 'En desarrollo' vs 'Desarrollado'.
 
-    Es la misma prueba de la Tarea 3 (Parte 1.5). Devuelve None si alguno de
-    los dos grupos tiene menos de 2 datos.
+    Es la misma prueba de la Tarea 3 (Parte 1.5). Con por_pais=True (resultado
+    principal) se usa UN promedio por país, porque los 16 registros anuales de
+    un mismo país no son independientes entre sí. Con por_pais=False se usan
+    todos los registros país-año (análisis complementario).
+    Devuelve None si alguno de los dos grupos tiene menos de 2 datos.
     """
-    en_desarrollo = df.loc[df["Grupo"] == "En desarrollo", "Life expectancy"].dropna()
-    desarrollado = df.loc[df["Grupo"] == "Desarrollado", "Life expectancy"].dropna()
+    datos = df.dropna(subset=["Life expectancy"])
+    if por_pais:
+        datos = datos.groupby(["Country", "Grupo"], as_index=False)["Life expectancy"].mean()
+    en_desarrollo = datos.loc[datos["Grupo"] == "En desarrollo", "Life expectancy"]
+    desarrollado = datos.loc[datos["Grupo"] == "Desarrollado", "Life expectancy"]
     if len(en_desarrollo) < 2 or len(desarrollado) < 2:
         return None
     resultado = stats.ttest_ind(en_desarrollo, desarrollado, equal_var=False)
@@ -127,6 +133,23 @@ def comparar_grupos(df):
         "n_desarrollo": len(en_desarrollo),
         "n_desarrollado": len(desarrollado),
     }
+
+
+@st.cache_data
+def pruebas_base(df):
+    """Calcula una sola vez las pruebas con todos los datos (no dependen de los filtros)."""
+    return comparar_grupos(df, por_pais=True), comparar_grupos(df, por_pais=False)
+
+
+def avisar_pocos_datos(df, minimo=5):
+    """Advierte cuando algún tipo de país queda con muy pocos países tras filtrar."""
+    paises = df.groupby("Grupo")["Country"].nunique()
+    pocos = [g for g, n in paises.items() if n < minimo]
+    if pocos:
+        st.warning(
+            f"Atención: con los filtros actuales hay muy pocos países de tipo "
+            f"{' y '.join(pocos)} (menos de {minimo}). Sus promedios no son representativos."
+        )
 
 
 def mostrar(fig):
@@ -211,7 +234,14 @@ def grafico_violin(df):
 # ---------------------------------------------------------------------------
 # CARGA INICIAL
 # ---------------------------------------------------------------------------
+if not RUTA_DATOS.exists():
+    st.error(
+        f"No se encontró el archivo de datos ({RUTA_DATOS.name}). "
+        "Verifica que esté en la misma carpeta que app.py."
+    )
+    st.stop()
 df_completo, Q1, Q3 = cargar_datos()
+PAISES_BASE, REGISTROS_BASE = pruebas_base(df_completo)
 
 # ---------------------------------------------------------------------------
 # 2. SIDEBAR: FILTROS INTERACTIVOS
@@ -240,6 +270,10 @@ with st.sidebar:
         value=(ESCOLARIDAD_MIN, ESCOLARIDAD_MAX),
         step=0.5,
     )
+    st.caption(
+        "Si estrechas este rango, se excluyen los registros sin dato de escolaridad "
+        f"({fmt(df_completo['Schooling'].isna().sum(), 0)} en total)."
+    )
     # Variable que se resume en las métricas de la sección 1
     variable_nombre = st.selectbox("Variable a resumir", list(VARIABLES_RESUMEN))
     variable_col = VARIABLES_RESUMEN[variable_nombre]
@@ -260,6 +294,17 @@ st.markdown(
 if df.empty:
     st.warning("Los filtros actuales no dejan ningún dato. Amplía los rangos del menú lateral.")
     st.stop()
+
+# Contexto de los filtros activos
+texto_escolaridad = (
+    "sin restricción" if escolaridad_sel == (ESCOLARIDAD_MIN, ESCOLARIDAD_MAX)
+    else f"{fmt(escolaridad_sel[0], 1)} a {fmt(escolaridad_sel[1], 1)} años"
+)
+st.caption(
+    f"**Filtros activos** · Tipo de país: {grupo_sel} · Años: {anios_sel[0]}–{anios_sel[1]} "
+    f"· Años de escuela: {texto_escolaridad}"
+)
+avisar_pocos_datos(df)
 
 # ---------------------------------------------------------------------------
 # 3. EXPLORACIÓN DE DATOS
@@ -287,10 +332,22 @@ columnas_tabla = {
     "Adult Mortality": "Mortalidad adulta (por 1.000)", "GDP": "PIB por habitante (USD)",
 }
 tabla = df[list(columnas_tabla)].rename(columns=columnas_tabla)
-st.dataframe(tabla, hide_index=True)
+st.dataframe(
+    tabla,
+    hide_index=True,
+    height=400,
+    column_config={
+        "Año": st.column_config.NumberColumn(format="%d"),
+        "Esperanza de vida (años)": st.column_config.NumberColumn(format="%.1f"),
+        "Años de escuela": st.column_config.NumberColumn(format="%.1f"),
+        "Mortalidad adulta (por 1.000)": st.column_config.NumberColumn(format="%.0f"),
+        "PIB por habitante (USD)": st.column_config.NumberColumn(format="%.0f"),
+    },
+)
+# utf-8-sig agrega una marca (BOM) para que Excel muestre bien las tildes
 st.download_button(
     "Descargar datos filtrados (CSV)",
-    tabla.to_csv(index=False).encode("utf-8"),
+    tabla.to_csv(index=False).encode("utf-8-sig"),
     file_name="datos_filtrados.csv",
     mime="text/csv",
 )
@@ -305,6 +362,8 @@ fila1_a, fila1_b = st.columns(2)
 with fila1_a:
     mostrar(grafico_tendencia(df))
     st.caption("Cada línea es el promedio de los países de ese tipo en cada año.")
+    if df["Grupo"].nunique() == 1:
+        st.caption("Con los filtros actuales solo queda un tipo de país, por eso hay una sola línea.")
 with fila1_b:
     mostrar(grafico_dispersion(df))
     datos_r = df.dropna(subset=["Schooling", "Life expectancy"])
@@ -318,12 +377,15 @@ with fila1_b:
 fila2_a, fila2_b = st.columns(2)
 with fila2_a:
     mostrar(grafico_caja(df))
-    st.caption("La caja contiene al 50 % central de los países; los puntos sueltos son casos extremos.")
+    st.caption(
+        "La caja contiene al 50 % central de los registros y la línea dentro de ella marca el valor "
+        "del medio (la mediana); los puntos sueltos son casos extremos."
+    )
 with fila2_b:
     mostrar(grafico_violin(df))
     st.caption(
         f"Nivel Bajo: hasta {fmt(Q1, 1)} años de vida; Medio: entre {fmt(Q1, 1)} y {fmt(Q3, 1)}; "
-        f"Alto: más de {fmt(Q3, 1)}. Cuanto más ancho el dibujo, más países en ese valor."
+        f"Alto: más de {fmt(Q3, 1)}. Cuanto más ancho el dibujo, más registros se concentran en ese valor."
     )
 
 # ---------------------------------------------------------------------------
@@ -335,55 +397,57 @@ st.markdown(
     "en desarrollo es real o podría ser casualidad de los datos?"
 )
 
-# 5.1 Resultado de la Tarea 3 (todos los datos, sin filtros)
-base = comparar_grupos(df_completo)
+# 5.1 Resultado con todos los datos (Tarea 3), no depende de los filtros
+base = PAISES_BASE
 c1, c2, c3 = st.columns(3)
 c1.metric("Vida promedio, países desarrollados", f"{fmt(base['media_desarrollado'], 1)} años")
 c2.metric("Vida promedio, países en desarrollo", f"{fmt(base['media_desarrollo'], 1)} años")
 c3.metric("Diferencia", f"{fmt(base['diferencia'], 1)} años")
 
 st.success(
-    f"**Resultado:** la diferencia es real. La probabilidad de ver una diferencia tan grande "
-    f"(unos {fmt(base['diferencia'], 0)} años) solo por casualidad es prácticamente cero "
-    "(menor que 1 en mil). Para estar seguros, repetimos la comparación usando un solo "
-    "promedio por país, y la conclusión fue la misma."
+    "**Resultado:** hay evidencia sólida de que la diferencia no se debe a la casualidad. "
+    "Si en realidad ambos tipos de país vivieran lo mismo, sería casi imposible (menos de "
+    "1 posibilidad en mil) encontrar una diferencia tan grande como la observada. "
+    "Este resultado muestra que la brecha existe, pero no explica por qué."
 )
 st.caption(
-    "Este resultado usa todos los datos (2000-2015) y es el mismo de la Tarea 3. "
-    "No depende de los filtros."
+    f"Para comparar de forma justa se usó un promedio por país ({fmt(base['n_desarrollado'], 0)} "
+    f"países desarrollados y {fmt(base['n_desarrollo'], 0)} en desarrollo), de modo que ningún "
+    "país cuente varias veces. Usa todos los años (2000-2015) y no depende de los filtros."
 )
 
 # 5.2 Comparación con los filtros activos (si hay datos de los dos grupos)
 st.subheader("¿Y con los filtros que elegiste?")
-actual = comparar_grupos(df)
+actual = comparar_grupos(df, por_pais=True)
 if actual is None:
     st.info("Para comparar necesito países de los dos tipos. Selecciona «Todos» en «Tipo de país».")
 elif actual["p"] < 0.05:
     st.write(
         f"Con los filtros actuales, los países desarrollados viven en promedio "
-        f"**{fmt(actual['diferencia'], 1)} años más**, y la diferencia es lo bastante grande "
-        "como para no atribuirla al azar."
+        f"**{fmt(actual['diferencia'], 1)} años más**, una diferencia lo bastante grande "
+        "como para que sea difícil atribuirla a la casualidad."
     )
 else:
     st.write(
         f"Con los filtros actuales la diferencia es de {fmt(actual['diferencia'], 1)} años, "
-        "pero no es suficiente para descartar que se deba al azar."
+        "pero no es suficiente para descartar que se deba a la casualidad."
     )
 
-# 5.3 Detalle técnico, opcional, para quien quiera verlo
-por_pais = df_completo.groupby(["Country", "Grupo"], as_index=False)["Life expectancy"].mean()
-prueba_pais = stats.ttest_ind(
-    por_pais.loc[por_pais["Grupo"] == "En desarrollo", "Life expectancy"].dropna(),
-    por_pais.loc[por_pais["Grupo"] == "Desarrollado", "Life expectancy"].dropna(),
-    equal_var=False,
-)
+# 5.3 Detalle técnico, opcional (los cálculos ya están en caché)
+def texto_p(p):
+    return "< 0,001" if p < 0.001 else fmt(p, 3)
+
 with st.expander("Detalle técnico (opcional)"):
     st.markdown(
-        f"- Prueba t de Welch con todos los registros: t = {fmt(base['t'], 2)}, valor p < 0,001 "
-        f"(n = {fmt(base['n_desarrollo'], 0)} en desarrollo y {fmt(base['n_desarrollado'], 0)} desarrollados).\n"
-        f"- Repetida con un promedio por país: t = {fmt(prueba_pais.statistic, 2)}, "
-        f"valor p < 0,001 (se usa porque los registros de un mismo país no son independientes).\n"
-        "- Hipótesis nula: ambos grupos tienen la misma esperanza de vida media. Nivel de significancia: 0,05."
+        f"- **Resultado principal, un promedio por país:** prueba t de Welch, t = {fmt(PAISES_BASE['t'], 2)}, "
+        f"valor p {texto_p(PAISES_BASE['p'])} (n = {fmt(PAISES_BASE['n_desarrollo'], 0)} en desarrollo y "
+        f"{fmt(PAISES_BASE['n_desarrollado'], 0)} desarrollados).\n"
+        f"- **Análisis complementario, todos los registros país-año:** t = {fmt(REGISTROS_BASE['t'], 2)}, "
+        f"valor p {texto_p(REGISTROS_BASE['p'])}. Este se interpreta con cautela, porque los registros de "
+        "un mismo país no son independientes entre sí.\n"
+        "- Hipótesis nula: ambos grupos tienen la misma esperanza de vida media. Nivel de significancia: 0,05.\n"
+        "- El valor p es la probabilidad de obtener una diferencia tan extrema como la observada, o más, "
+        "si la hipótesis nula fuera cierta."
     )
 
 # ---------------------------------------------------------------------------
@@ -402,13 +466,18 @@ st.markdown(
 st.subheader("¿Qué encontré?")
 st.markdown(
     "- En los países desarrollados la gente vive en promedio unos **79 años**; en los países "
-    "en desarrollo, unos **67**. Son cerca de **12 años de diferencia**, y no es casualidad.\n"
-    "- Entre 2000 y 2015 **todos mejoraron**, y los países en desarrollo ganaron más años "
-    "(cerca de 5, frente a cerca de 4). Aun así, la distancia entre ambos grupos solo bajó de "
-    "12,2 a 11 años.\n"
-    "- Los países donde la gente estudia más años **también tienden a vivir más**.\n"
-    "- Entre 2000 y 2008 murieron muchos más adultos de lo normal en algunos países del sur de África."
+    "en desarrollo, unos **67**. Son cerca de **12 años de diferencia**, y es muy poco probable "
+    "que se deba a la casualidad.\n"
+    "- Entre 2000 y 2015 la esperanza de vida promedio **subió en ambos grupos**: unos 5 años en "
+    "los países en desarrollo y unos 4 en los desarrollados. De 183 países con datos en 2000 y "
+    "2015, 172 ganaron años de vida y 11 no. La distancia entre ambos grupos solo bajó de 12,2 a 11 años.\n"
+    "- **Los países donde se estudia más también tienden a vivir más:** los que tienen 15 años de "
+    "escuela o más viven en promedio unos 79 años, y los que tienen menos de 8, unos 57.\n"
+    "- Hubo 82 casos de mortalidad adulta extrema (más de 459 muertes por cada 1.000 adultos, cuando "
+    "tres de cada cuatro registros están por debajo de 228). Todos son de países en desarrollo y 69 "
+    "ocurrieron entre 2000 y 2008, sobre todo en el sur de África (análisis de la Tarea 3)."
 )
+st.caption("Estos dos gráficos muestran los datos completos (2000-2015), sin aplicar los filtros del menú lateral.")
 g1, g2 = st.columns(2)
 with g1:
     mostrar(grafico_tendencia(df_completo))
@@ -417,22 +486,22 @@ with g2:
 
 st.subheader("¿Qué significa?")
 st.markdown(
-    "La brecha entre países ricos y pobres en años de vida es real, pero se cierra despacio. "
-    "Que estudiar más y vivir más vayan de la mano **no demuestra** que la escuela alargue la "
-    "vida: lo más probable es que ambas cosas reflejen que un país tiene más recursos, mejores "
-    "servicios de salud y más oportunidades. Además, estos datos describen **promedios de "
-    "países**, no de personas, y algunos valores faltan o parecen errores de registro; por eso "
-    "los resultados indican tendencias, no causas."
+    "La diferencia en años de vida entre países desarrollados y en desarrollo existe y es grande, "
+    "pero se reduce despacio. Que estudiar más y vivir más vayan juntos **no demuestra** que estudiar "
+    "más, por sí solo, alargue la vida: los países con más recursos suelen tener a la vez más escuelas, "
+    "mejores hospitales y mejores ingresos, y cuando se comparan solo países del mismo tipo la relación "
+    "se debilita. Estos datos muestran asociaciones, no causas. Además, son promedios de países y no "
+    "de personas, y algunos datos faltan o parecen errores de registro."
 )
 
 st.subheader("¿Qué se recomendaría?")
 st.markdown(
-    "1. **Dar prioridad a los países con más muertes de adultos**, que fueron los más golpeados "
-    "entre 2000 y 2008, y hacerles seguimiento.\n"
-    "2. **Mirar la educación como una señal de alerta, no como la única solución:** acompañarla "
-    "de ingresos, salud y servicios básicos.\n"
-    "3. **Antes de invertir, completar la información:** conseguir las causas de las muertes y "
-    "revisar los datos que parecen incorrectos (por ejemplo, países con 0 años de escuela)."
+    "1. **Dar prioridad al seguimiento de los países con más muertes de adultos**, que fueron los más "
+    "golpeados entre 2000 y 2008.\n"
+    "2. **Usar los años de escuela como una señal para detectar dónde hay más necesidad**, e invertir en "
+    "educación junto con salud e ingresos, no en lugar de ellos.\n"
+    "3. **Antes de invertir, completar la información:** conseguir las causas de las muertes y revisar los "
+    "datos que parecen incorrectos (por ejemplo, 26 registros con 0 años de escuela)."
 )
 
 # ---------------------------------------------------------------------------
