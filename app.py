@@ -5,7 +5,8 @@ Tarea 4 - Programación para el análisis de datos (UNAD, código 203008069)
 Estudiante: Daniel Esteven Cano Melo - Grupo 47
 
 Este dashboard NO es un análisis nuevo: es la versión interactiva y para
-público no técnico del EDA de la Tarea 3 (dataset "Life Expectancy (WHO)", Kaggle; datos de la OMS y de las Naciones Unidas).
+público no técnico del EDA de la Tarea 3 (dataset "Life Expectancy (WHO)",
+Kaggle; datos de la OMS y de las Naciones Unidas).
 
 Estructura de la aplicación
 ---------------------------
@@ -366,11 +367,18 @@ with fila1_a:
 with fila1_b:
     mostrar(grafico_dispersion(df))
     datos_r = df.dropna(subset=["Schooling", "Life expectancy"])
-    if len(datos_r) >= 3 and datos_r["Schooling"].nunique() > 1:
+    if (
+        len(datos_r) >= 3
+        and datos_r["Schooling"].nunique() > 1
+        and datos_r["Life expectancy"].nunique() > 1
+    ):
         r = datos_r["Schooling"].corr(datos_r["Life expectancy"])
+        # La fuerza se describe con palabras (sin mostrar el número) para público no técnico
+        fuerza = "fuerte" if abs(r) >= 0.7 else "moderada" if abs(r) >= 0.4 else "débil"
+        sentido = "más escuela, más años de vida" if r > 0 else "más escuela, menos años de vida"
         st.caption(
-            f"Cada punto es un país en un año. Fuerza de la relación (de -1 a 1): {fmt(r, 2)}. "
-            "Que dos cosas vayan juntas no prueba que una cause la otra."
+            f"Cada punto es un país en un año. Con los filtros actuales la relación es {fuerza} "
+            f"({sentido}). Que dos cosas vayan juntas no prueba que una cause la otra."
         )
 
 fila2_a, fila2_b = st.columns(2)
@@ -421,9 +429,14 @@ actual = comparar_grupos(df, por_pais=True)
 if actual is None:
     st.info("Para comparar necesito países de los dos tipos. Selecciona «Todos» en «Tipo de país».")
 elif actual["p"] < 0.05:
+    # El signo de la diferencia indica qué grupo vive más con los filtros activos
+    if actual["diferencia"] > 0:
+        grupo_mayor, dif = "desarrollados", actual["diferencia"]
+    else:
+        grupo_mayor, dif = "en desarrollo", -actual["diferencia"]
     st.write(
-        f"Con los filtros actuales, los países desarrollados viven en promedio "
-        f"**{fmt(actual['diferencia'], 1)} años más**, una diferencia lo bastante grande "
+        f"Con los filtros actuales, los países {grupo_mayor} viven en promedio "
+        f"**{fmt(dif, 1)} años más**, una diferencia lo bastante grande "
         "como para que sea difícil atribuirla a la casualidad."
     )
 else:
@@ -436,7 +449,7 @@ else:
 def texto_p(p):
     return "< 0,001" if p < 0.001 else fmt(p, 3)
 
-with st.expander("Detalle técnico (opcional)"):
+with st.expander("Para quien quiera el detalle estadístico (opcional)"):
     st.markdown(
         f"- **Resultado principal, un promedio por país:** prueba t de Welch, t = {fmt(PAISES_BASE['t'], 2)}, "
         f"valor p {texto_p(PAISES_BASE['p'])} (n = {fmt(PAISES_BASE['n_desarrollo'], 0)} en desarrollo y "
@@ -458,6 +471,8 @@ st.subheader("¿Qué analicé?")
 st.markdown(
     "Revisé datos de **193 países entre 2000 y 2015**, publicados por la Organización Mundial "
     "de la Salud y las Naciones Unidas. Para cada país y año tengo cuántos años se espera que viva "
+    "su gente, cuántos años de escuela tiene en promedio, cuántos adultos mueren y si el país "
+    "se considera «desarrollado» o «en desarrollo»."
 )
 
 st.subheader("¿Qué encontré?")
