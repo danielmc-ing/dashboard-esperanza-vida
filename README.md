@@ -12,7 +12,7 @@ El dashboard incluye filtros en el menú lateral (tipo de país, rango de años 
 
 ## Dashboard publicado
 
-👉 **https://dashboard-esperanza-vida-hzvcbe7ktroehdzyuswtko.streamlit.app/**
+**https://dashboard-esperanza-vida-hzvcbe7ktroehdzyuswtko.streamlit.app/**
 
 ![Dashboard: inicio](docs/dashboard_inicio.png)
 
